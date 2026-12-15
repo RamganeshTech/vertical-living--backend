@@ -75,8 +75,8 @@ const addDaysYmd = (ymd: string, days: number): string => {
     return d.toISOString().slice(0, 10);
 };
 
-const istStartOfDay = (ymd: string): Date => new Date(`${ymd}T00:00:00.000+05:30`);
-const istEndOfDay = (ymd: string): Date => new Date(`${ymd}T23:59:59.999+05:30`);
+export const istStartOfDay = (ymd: string): Date => new Date(`${ymd}T00:00:00.000+05:30`);
+export const istEndOfDay = (ymd: string): Date => new Date(`${ymd}T23:59:59.999+05:30`);
 
 const daysBetweenInclusive = (fromYmd: string, toYmd: string): number => {
     const a = new Date(`${fromYmd}T00:00:00Z`).getTime();
@@ -87,7 +87,7 @@ const daysBetweenInclusive = (fromYmd: string, toYmd: string): number => {
 // How many "billing months" the period covers. Full calendar month = 1, full year = 12,
 // partial months are counted as (days covered / days in that month).
 // Used to prorate the fixed charge and to scale telescopic slab limits.
-const billingMonthsInRange = (fromYmd: string, toYmd: string): number => {
+export const billingMonthsInRange = (fromYmd: string, toYmd: string): number => {
     const end = new Date(`${toYmd}T00:00:00Z`);
     let cursor = new Date(`${fromYmd}T00:00:00Z`);
     let total = 0;
@@ -106,7 +106,7 @@ const billingMonthsInRange = (fromYmd: string, toYmd: string): number => {
 };
 
 // Resolves ?period=week|month|year|custom (+ its params) into concrete IST boundaries
-const resolveEbPeriod = (
+export const resolveEbPeriod = (
     q: Record<string, string | undefined>
 ): { period?: ResolvedPeriod; error?: string } => {
     const type = (q.period ?? "month") as PeriodType;
@@ -251,7 +251,7 @@ export const calculatePeriodBillBreakdown = (
 // end reading   = last reading ON OR BEFORE the end of the period.
 // =====================================================================
 
-const computePremisesPeriodUsage = async (
+export const computePremisesPeriodUsage = async (
     organizationId: string,
     premisesId: string,
     start: Date,

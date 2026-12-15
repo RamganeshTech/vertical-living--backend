@@ -7,6 +7,7 @@ import { RoleBasedRequest } from "../../types/types";
 import EBLogModel, { IEBLog } from "../../models/eb_model/ebLog.model";
 import { PremisesModel } from "../../models/eb_model/premises.model";
 import { ITariff, TariffModel } from "../../models/eb_model/tariff.model";
+import { computePremisesPeriodUsage, istEndOfDay, istStartOfDay } from "./ebDashboard.controller";
 // import EBLogModel, { type IEBLog } from "../models/eb_models/ebLog.model";
 // import type { RoleBasedRequest } from "../../../utils/types";
 // import { PremisesModel } from "../../../models/New_Model/eb_models/premises.model";
@@ -1190,7 +1191,8 @@ export const getPremisesCostSummary = async (req: RoleBasedRequest, res: Respons
             const y = parseInt(year, 10);
             rangeStart = new Date(y, 0, 1);
             rangeEnd = getEndOfDay(new Date(y, 11, 31));
-            buckets = generateBuckets(rangeStart, rangeEnd, "month");
+            // buckets = generateBuckets(rangeStart, rangeEnd, "month");
+            buckets = generateIstMonthBuckets(y);
         } else {
             if (!fromYear || !toYear) {
                 return res.status(400).json({ ok: false, message: "fromYear and toYear are required for view=yearly" });
@@ -1215,7 +1217,10 @@ export const getPremisesCostSummary = async (req: RoleBasedRequest, res: Respons
         const now = new Date();
         const currentYearStart = new Date(now.getFullYear(), 0, 1);
         const currentYearEnd = getEndOfDay(new Date(now.getFullYear(), 11, 31));
-        const currentYearBuckets = generateBuckets(currentYearStart, currentYearEnd, "month");
+        // const currentYearBuckets = generateBuckets(currentYearStart, currentYearEnd, "month");
+
+        const currentYearBuckets = generateIstMonthBuckets(now.getFullYear());
+        
         const currentYearSeries = await computeSeriesForPremisesCharge(organizationId, premisesId, currentYearBuckets);
         const currentYearTotalCost = currentYearSeries.reduce((sum, point) => sum + (point.cost ?? 0), 0);
 
@@ -1235,6 +1240,136 @@ export const getPremisesCostSummary = async (req: RoleBasedRequest, res: Respons
         //     ok: true,
         //     data: { view, rangeStart, rangeEnd, series },
         // });
+    } catch (error: any) {
+        console.error(error);
+        return res.status(500).json({ ok: false, message: "Internal server error" });
+    }
+};
+
+
+
+
+// ============================
+// EB UNITS SUMMARY — single premises, monthly-within-a-year OR yearly-across-years
+// view=monthly requires: year
+// view=yearly requires: fromYear, toYear
+// EB UNITS SUMMARY — reuses computeSeriesForPremisesCharge (already returns kwUsed per bucket)
+// ============================
+
+const pad2 = (n: number): string => String(n).padStart(2, "0");
+
+const generateIstMonthBuckets = (year: number): Bucket[] => {
+    const buckets: Bucket[] = [];
+    for (let m = 1; m <= 12; m++) {
+        const lastDay = new Date(Date.UTC(year, m, 0)).getUTCDate();
+        const fromYmd = `${year}-${pad2(m)}-01`;
+        const toYmd = `${year}-${pad2(m)}-${pad2(lastDay)}`;
+        buckets.push({
+            bucketStart: istStartOfDay(fromYmd),
+            bucketEnd: istEndOfDay(toYmd),
+            label: `${year}-${pad2(m)}`,
+        });
+    }
+    return buckets;
+};
+
+const generateIstYearBuckets = (fromYear: number, toYear: number): Bucket[] => {
+    const buckets: Bucket[] = [];
+    for (let y = fromYear; y <= toYear; y++) {
+        buckets.push({
+            bucketStart: istStartOfDay(`${y}-01-01`),
+            bucketEnd: istEndOfDay(`${y}-12-31`),
+            label: `${y}`,
+        });
+    }
+    return buckets;
+};
+
+export const getPremisesUnitsSummary = async (req: RoleBasedRequest, res: Response): Promise<any> => {
+    try {
+        const { organizationId, premisesId } = req.params;
+        const { view = "monthly", year, fromYear, toYear } = req.query as Record<string, string | undefined>;
+
+        if (!organizationId || !premisesId) {
+            return res.status(400).json({ ok: false, message: "organizationId and premisesId are required" });
+        }
+
+        const validViews = ["monthly", "yearly"];
+        if (!validViews.includes(view)) {
+            return res.status(400).json({ ok: false, message: `view must be one of: ${validViews.join(", ")}` });
+        }
+
+        let rangeStart: Date;
+        let rangeEnd: Date;
+        let buckets: Bucket[];
+
+        if (view === "monthly") {
+            if (!year) {
+                return res.status(400).json({ ok: false, message: "year is required for view=monthly" });
+            }
+            const y = parseInt(year, 10);
+            rangeStart = new Date(y, 0, 1);
+            rangeEnd = getEndOfDay(new Date(y, 11, 31));
+            buckets = generateBuckets(rangeStart, rangeEnd, "month");
+        } else {
+            if (!fromYear || !toYear) {
+                return res.status(400).json({ ok: false, message: "fromYear and toYear are required for view=yearly" });
+            }
+            const fy = parseInt(fromYear, 10);
+            const ty = parseInt(toYear, 10);
+            if (fy > ty) {
+                return res.status(400).json({ ok: false, message: "fromYear cannot be after toYear" });
+            }
+            rangeStart = new Date(fy, 0, 1);
+            rangeEnd = getEndOfDay(new Date(ty, 11, 31));
+            // buckets = generateYearBuckets(rangeStart, rangeEnd);
+            buckets = generateIstYearBuckets(fy, ty);
+        }
+
+        const series = await Promise.all(
+            buckets.map(async (bucket) => {
+                const usage = await computePremisesPeriodUsage(
+                    organizationId,
+                    premisesId,
+                    bucket.bucketStart,
+                    bucket.bucketEnd
+                );
+                return {
+                    label: bucket.label,
+                    kwUsed: usage.kwUsed,
+                    startReading: usage.startReading,
+                    endReading: usage.endReading,
+                    readingStartDate: usage.readingStartDate,
+                    readingEndDate: usage.readingEndDate,
+                    status: usage.status,
+                };
+            })
+        );
+
+        const selectedRangeTotalUnits = series.reduce((sum, point) => sum + (point.kwUsed ?? 0), 0);
+
+        const now = new Date();
+        const currentYearStart = new Date(now.getFullYear(), 0, 1);
+        const currentYearEnd = getEndOfDay(new Date(now.getFullYear(), 11, 31));
+        const currentYearBuckets = generateBuckets(currentYearStart, currentYearEnd, "month");
+        const currentYearSeries = await Promise.all(
+            currentYearBuckets.map((bucket) =>
+                computePremisesPeriodUsage(organizationId, premisesId, bucket.bucketStart, bucket.bucketEnd)
+            )
+        );
+        const currentYearTotalUnits = currentYearSeries.reduce((sum, u) => sum + (u.kwUsed ?? 0), 0);
+
+        return res.status(200).json({
+            ok: true,
+            data: {
+                view,
+                rangeStart,
+                rangeEnd,
+                series,
+                selectedRangeTotalUnits,
+                currentYearTotalUnits,
+            },
+        });
     } catch (error: any) {
         console.error(error);
         return res.status(500).json({ ok: false, message: "Internal server error" });

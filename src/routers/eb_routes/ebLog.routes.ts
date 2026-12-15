@@ -8,7 +8,8 @@ getEBPremisesAnalytics,
 getEBDashboardOverview,
 getEBConsumptionChart,
 getEBDashboardBillKpis,
-getPremisesCostSummary,} from "../../controllers/eb_controllers/ebLog.controller";
+getPremisesCostSummary,
+getPremisesUnitsSummary,} from "../../controllers/eb_controllers/ebLog.controller";
 import { getPremisesConsumptionCostComparison } from "../../controllers/eb_controllers/ebDashboard.controller";
 
 
@@ -97,6 +98,12 @@ ebLogsRoutes.get(
     getPremisesCostSummary
 );
 
+
+ebLogsRoutes.get(
+    "/analytics/:organizationId/:premisesId/units",
+    multiRoleAuthMiddleware("owner", "staff", "CTO"),
+    getPremisesUnitsSummary
+);
 
 
 ebLogsRoutes.get(
