@@ -235,7 +235,7 @@ export const createEBLog = async (req: RoleBasedRequest, res: Response): Promise
 export const updateEBLog = async (req: RoleBasedRequest, res: Response): Promise<any> => {
     try {
         const { organizationId, logId } = req.params;
-        const { date, time, meterReading, note } = req.body;
+        const { date, time, meterReading, note , premisesId } = req.body;
 
         if (!organizationId || !logId) {
             return res.status(400).json({ ok: false, message: "organizationId and logId are required" });
@@ -249,6 +249,8 @@ export const updateEBLog = async (req: RoleBasedRequest, res: Response): Promise
 
         if (date !== undefined) log.date = date;
         if (time !== undefined) log.time = time;
+                if (premisesId !== undefined) log.premisesId = premisesId;
+
         if (meterReading !== undefined) {
             if (typeof meterReading !== "number") {
                 return res.status(400).json({ ok: false, message: "meterReading must be a number" });
